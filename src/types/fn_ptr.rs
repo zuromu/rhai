@@ -61,17 +61,29 @@ impl FnPtrType {
     pub(crate) fn get_linked_script<'a>(
         &self,
         global: &'a crate::eval::GlobalRuntimeState,
+        env: Option<&'a Shared<crate::func::EncapsulatedEnviron>>,
         num_args: usize,
     ) -> Option<(
         &'a Shared<crate::func::ScriptFuncDef>,
         Option<&'a Shared<crate::func::EncapsulatedEnviron>>,
     )> {
         match self {
-            Self::Script { num_params, hash }
-                if *num_params == num_args && !global.lib.is_empty() =>
-            {
-                global.lib[0].get_script_fn_by_hash(*hash)
-            }
+            Self::Script { num_params, hash } if *num_params == num_args => global
+                .lib
+                .first()
+                .and_then(|lib| lib.get_script_fn_by_hash(*hash))
+                .or_else(|| {
+                    // Functions defined inside a module are no longer on the
+                    // library stack once the module call has returned, but the
+                    // environment captured when the closure was created still
+                    // holds them.
+                    env.and_then(|env| {
+                        env.lib
+                            .iter()
+                            .find_map(|lib| lib.get_script_fn_by_hash(*hash))
+                            .map(|(fn_def, _)| (fn_def, None))
+                    })
+                }),
             _ => None,
         }
     }
@@ -453,7 +465,9 @@ impl FnPtr {
         }
 
         #[cfg(not(feature = "no_function"))]
-        let linked_script = self.typ.get_linked_script(global, arg_values.len());
+        let linked_script = self
+            .typ
+            .get_linked_script(global, self.env.as_ref(), arg_values.len());
 
         match self.typ {
             // Linked to scripted function

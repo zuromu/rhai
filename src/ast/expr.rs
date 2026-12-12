@@ -350,6 +350,33 @@ impl fmt::Debug for Expr {
     }
 }
 
+/// Attach the current module environment to every function pointer in a
+/// constant value, recursing into arrays and object maps.
+#[cfg(not(feature = "no_function"))]
+fn set_fn_ptr_env(value: &mut Dynamic, global: &GlobalRuntimeState) {
+    if value.is_fnptr() {
+        if let Some(mut fn_ptr) = value.write_lock::<FnPtr>() {
+            fn_ptr.env = Some(crate::Shared::new(global.into()));
+        }
+        return;
+    }
+
+    #[cfg(not(feature = "no_index"))]
+    if value.is_array() {
+        if let Some(mut array) = value.write_lock::<crate::Array>() {
+            array.iter_mut().for_each(|v| set_fn_ptr_env(v, global));
+        }
+        return;
+    }
+
+    #[cfg(not(feature = "no_object"))]
+    if value.is_map() {
+        if let Some(mut map) = value.write_lock::<crate::Map>() {
+            map.values_mut().for_each(|v| set_fn_ptr_env(v, global));
+        }
+    }
+}
+
 impl Expr {
     /// Get the [`Dynamic`] value of a literal constant expression.
     ///
@@ -363,10 +390,10 @@ impl Expr {
 
                 #[cfg(not(feature = "no_function"))]
                 if let Some(global) = global {
-                    if let Some(mut fn_ptr) = _value.write_lock::<FnPtr>() {
-                        // Create a new environment with the current module
-                        fn_ptr.env = Some(crate::Shared::new(global.into()));
-                    }
+                    // Create a new environment with the current module for
+                    // every function pointer in the constant, including those
+                    // nested inside constant arrays and object maps.
+                    set_fn_ptr_env(&mut _value, global);
                 }
 
                 _value

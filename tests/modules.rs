@@ -449,6 +449,21 @@ fn test_module_ast_namespace() {
     assert_eq!(engine.eval::<INT>(r#"fn foo(x) { x - 1 } import "testing" as t; t::bar(41)"#).unwrap(), 42);
 }
 
+#[cfg(not(any(feature = "no_function", feature = "no_object")))]
+#[test]
+fn test_module_ast_closure_in_map() {
+    let mut engine = Engine::new();
+
+    let ast = engine.compile("fn resource() { #{ get: |n| n } }").unwrap();
+    let module = Module::eval_ast_as_new(Scope::new(), &ast, &engine).unwrap();
+
+    let mut resolver = StaticModuleResolver::new();
+    resolver.insert("m", module);
+    engine.set_module_resolver(resolver);
+
+    assert_eq!(engine.eval::<INT>(r#"import "m" as m; m::resource().get(1)"#).unwrap(), 1);
+}
+
 #[cfg(not(feature = "no_function"))]
 #[test]
 fn test_module_ast_namespace2() {
